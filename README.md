@@ -38,7 +38,7 @@
   </tr>
   <tr>
     <td><img src="screenshots/mainpage.avif" width="250"></td>
-    <td><video src="screenshots/mynews.mp4" width="250" autoplay loop muted playsinline></video></td>
+    <td><video src="https://github.com/user-attachments/assets/5c1e1503-c8ca-4fc7-9d02-2c39a6dc61c7" width="250" autoplay loop muted playsinline></video></td>
     <td><img src="screenshots/autopublic.avif" width="250"></td>
   </tr>
   <tr>
