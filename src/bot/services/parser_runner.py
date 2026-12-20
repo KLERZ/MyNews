@@ -10,6 +10,7 @@ from aiogram.exceptions import (
 from apscheduler.triggers.interval import IntervalTrigger
 
 from bot.services.news_feed import ParsedNews, news_feed_publisher
+from bot.news_ui import score_interest
 from core.config import logger, stg
 from core.scheduler import scheduler
 from parser.service import collect_news
@@ -19,6 +20,7 @@ PARSER_JOB_ID = "news-parser:periodic"
 _parser_enabled = False
 _parser_generation = 0
 _collection_tasks: dict[int, asyncio.Task] = {}
+_one_shot = False
 
 
 class ParserTargetError(RuntimeError):
@@ -116,8 +118,14 @@ def stop_parser() -> bool:
 
 
 async def run_parser_cycle(*, generation: int | None = None) -> None:
+    global _one_shot
+    one_shot = generation is None
     generation = _parser_generation if generation is None else generation
-    if not _cycle_is_active(generation):
+    if not one_shot and not _cycle_is_active(generation):
+        return
+    if one_shot:
+        _one_shot = True
+    elif not _cycle_is_active(generation):
         return
 
     collection_task = asyncio.create_task(
@@ -128,15 +136,17 @@ async def run_parser_cycle(*, generation: int | None = None) -> None:
     try:
         parsed = await collection_task
     except asyncio.CancelledError:
-        if not _cycle_is_active(generation):
+        if not _one_shot and not _cycle_is_active(generation):
             logger.info("Parser collection cancelled")
             return
         raise
     finally:
         if _collection_tasks.get(generation) is collection_task:
             _collection_tasks.pop(generation, None)
+        if one_shot:
+            _one_shot = False
 
-    if not _cycle_is_active(generation):
+    if not _one_shot and not _cycle_is_active(generation):
         logger.info("Parser cycle stopped before publication")
         return
 
@@ -148,7 +158,7 @@ async def run_parser_cycle(*, generation: int | None = None) -> None:
     for raw_item in parsed:
         if published >= publication_limit:
             break
-        if not _cycle_is_active(generation):
+        if not _one_shot and not _cycle_is_active(generation):
             logger.info(
                 "Parser cycle stopped after publishing %s item(s)",
                 published,
@@ -156,6 +166,20 @@ async def run_parser_cycle(*, generation: int | None = None) -> None:
             return
         processed += 1
         try:
+            interest = score_interest(
+                " ".join(
+                    str(raw_item.get(field) or "")
+                    for field in ("title", "desc", "content", "source")
+                )
+            )
+            if interest < stg.PARSER_MIN_INTEREST_SCORE:
+                logger.info(
+                    "Skipping low-interest news (%s < %s): %r",
+                    interest,
+                    stg.PARSER_MIN_INTEREST_SCORE,
+                    raw_item.get("title"),
+                )
+                continue
             item = ParsedNews.from_mapping(raw_item)
             was_published = await news_feed_publisher.publish(item)
             published += was_published

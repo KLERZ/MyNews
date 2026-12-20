@@ -108,6 +108,25 @@ class Admins(Base):
     perm_id: Mapped[int]
 
 
+class RSSFeed(Base):
+    __tablename__ = "rss_feeds"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    url: Mapped[str] = mapped_column(String(2_000), unique=True, nullable=False)
+    added_by: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default="true",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class ScheduledPost(Base):
     __tablename__ = "scheduled_posts"
     __table_args__ = (

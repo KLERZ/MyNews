@@ -1,29 +1,22 @@
-FROM python:3.14-slim AS builder
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc libpq-dev && \
-    rm -rf /var/lib/apt/lists/*
-
-WORKDIR /app
-COPY src/pyproject.toml src/uv.lock ./
-COPY src/.python-version ./
-
-RUN pip install --no-cache-dir uv && \
-    uv sync --frozen --no-dev
-
 FROM python:3.14-slim
 
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 && \
-    rm -rf /var/lib/apt/lists/*
+    gcc libpq-dev libpq5 && \
+    rm -rf /var/lib/apt/lists/* && \
+    python -m venv "$VIRTUAL_ENV" && \
+    "$VIRTUAL_ENV/bin/pip" install --no-cache-dir uv
 
 WORKDIR /app
+COPY src/pyproject.toml src/uv.lock src/.python-version ./
+RUN uv sync --active --frozen --no-dev --no-install-project && \
+    test -x "$VIRTUAL_ENV/bin/alembic"
 
-COPY --from=builder /app/.venv /app/.venv
 COPY src/ .
+RUN uv sync --active --frozen --no-dev && test -x "$VIRTUAL_ENV/bin/alembic"
 
-ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
-
-CMD ["python", "main.py"]
+CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS:-true}\" = \"true\" ]; then alembic upgrade head; fi && exec python main.py"]

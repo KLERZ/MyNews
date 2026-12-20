@@ -29,6 +29,18 @@ async def start_cmd_priv(msg: Message | CallbackQuery, state: FSMContext):
         callback_data="anonymize",
         icon_custom_emoji_id="5445267414562389170"
     )
+    kb.button(
+        text="Подготовить обложку Habr",
+        callback_data="habr_cover",
+    )
+    kb.button(
+        text="Экспорт новостей для ИИ",
+        callback_data="exportai_menu",
+    )
+    kb.button(
+        text="Управление RSS-лентами",
+        callback_data="rss_manage",
+    )
     kb.adjust(1)
     txt = "<b>Выберите нужное действие:</b>"
     msg_chat = await msg.answer(

@@ -12,20 +12,26 @@ from utils.language import (
 )
 
 
-PROJECT_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+SRC_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+PROJECT_ENV_FILE = (
+    SRC_ENV_FILE if SRC_ENV_FILE.exists() else PROJECT_ROOT / ".env"
+)
 
 
 class Config(BaseSettings):
     RUN_MODE: str = "long"
-    PROXY_URL: str = "socks5://127.0.0.1:2080"
+    # Direct Bot API access by default; configure only if the host requires it.
+    PROXY_URL: str | None = None
 
-    XTGTOK: str
+    XTGTOK: str = "long-polling-unused"
     BOT_TOKEN: str
     DEFAULT_ADMIN_ID: int
     GROUP_ID: int
     CHANNEL_ID: int
+    EXCLUDE_HABR: bool = True
 
-    BASE_URL: str
+    BASE_URL: str = "https://example.com"
     WEBHOOK_PATH: str = "/webhook"
     WEBHOST: str = "0.0.0.0"
     WEBPORT: int = 8000
@@ -35,6 +41,8 @@ class Config(BaseSettings):
     DB_HOST: str = "localhost"
     DB_PORT: int = 5432
     DB_NAME: str = "news_db"
+    DB_URL_OVERRIDE: str | None = None
+    DB_SSL: bool = False
 
     LIMIT_RSS_NEWS: int = 10
     LIMIT_REQ: int = 3
@@ -44,6 +52,8 @@ class Config(BaseSettings):
     PARSER_AUTOSTART: bool = False
     PARSER_INTERVAL_SECONDS: int = 900
     PARSER_MAX_POSTS_PER_CYCLE: int = 20
+    PARSER_MIN_INTEREST_SCORE: int = 12
+    REDDIT_REQUEST_DELAY_SECONDS: float = 3.0
     PARSER_PUBLISH_DELAY_SECONDS: float = 3.0
     PARSER_TELEGRAM_MAX_RETRIES: int = 3
     PARSER_TARGET_VALIDATION_TIMEOUT: int = 5
@@ -52,7 +62,9 @@ class Config(BaseSettings):
     NEWS_HIT_SCORE: int = 3
     NEWS_PUBLICATION_LEASE_SECONDS: int = 900
     PARSER_TRANSLATION_ENABLED: bool = True
-    PARSER_TRANSLATION_REQUIRED: bool = True
+    # Free translation providers can be temporarily unavailable; keep the
+    # original article publishable unless the operator explicitly opts in.
+    PARSER_TRANSLATION_REQUIRED: bool = False
     PARSER_TRANSLATION_MAX_CHARS: int = 3_500
     DEEPL_API_KEY: SecretStr | None = None
     # Leave unset to select Free for ``:fx`` keys and Pro otherwise.
@@ -78,7 +90,7 @@ class Config(BaseSettings):
     OPENROUTER_APP_TITLE: str | None = "MyNews"
     OPENROUTER_PROXY_URL: str | None = None
     AI_LANGUAGE: str = "Russian"
-    AI_EXTRACTIVE_FALLBACK_ENABLED: bool = False
+    AI_EXTRACTIVE_FALLBACK_ENABLED: bool = True
     AI_TEMPERATURE: float = 0.2
     AI_MAX_OUTPUT_TOKENS: int = 350
     AI_REQUEST_TIMEOUT: float = 45.0
@@ -98,7 +110,9 @@ class Config(BaseSettings):
 
     @field_validator("PROXY_URL")
     @classmethod
-    def validate_telegram_proxy(cls, value: str) -> str:
+    def validate_telegram_proxy(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
         return _validate_proxy_url(
             value,
             allowed_schemes={"socks5"},
@@ -157,6 +171,10 @@ class Config(BaseSettings):
 
     @model_validator(mode="after")
     def validate_required_translation_mode(self) -> "Config":
+        if self.RUN_MODE not in {"long", "web"}:
+            raise ValueError("RUN_MODE must be 'long' or 'web'")
+        if self.WEBPORT < 1 or self.WEBPORT > 65535:
+            raise ValueError("WEBPORT must be between 1 and 65535")
         if (
             self.PARSER_TRANSLATION_REQUIRED
             and not self.PARSER_TRANSLATION_ENABLED
@@ -183,10 +201,29 @@ class Config(BaseSettings):
 
     @property
     def DB_URL(self):
+        if self.DB_URL_OVERRIDE:
+            value = self.DB_URL_OVERRIDE
+            if value.startswith("postgres://"):
+                return "postgresql+asyncpg://" + value.removeprefix(
+                    "postgres://"
+                )
+            if value.startswith("postgresql://"):
+                return "postgresql+asyncpg://" + value.removeprefix(
+                    "postgresql://"
+                )
+            return value
         return (
             f"postgresql+asyncpg://{self.DB_USER}:{self.DB_PASSWORD}"
             f"@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
         )
+
+    @property
+    def DB_CONNECT_ARGS(self) -> dict:
+        return {"ssl": "require"} if self.DB_SSL else {}
+
+    @property
+    def ALEMBIC_URL(self) -> str:
+        return self.DB_URL
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ENV_FILE,
@@ -194,6 +231,11 @@ class Config(BaseSettings):
         extra="ignore",
     )
 
+    @property
+    def effective_rss_feeds(self) -> list[dict[str, str]]:
+        from parser.feeds import enabled_rss_sources
+
+        return enabled_rss_sources(self.EXCLUDE_HABR)
 
 def _validate_proxy_url(
     value: str,

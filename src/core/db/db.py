@@ -2,7 +2,11 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, Asyn
 from core.config import stg
 
 
-engine = create_async_engine(stg.DB_URL)
+engine = create_async_engine(
+    stg.DB_URL,
+    connect_args=stg.DB_CONNECT_ARGS,
+    pool_pre_ping=True,
+)
 async_session = async_sessionmaker(bind=engine, expire_on_commit=False)
 
 

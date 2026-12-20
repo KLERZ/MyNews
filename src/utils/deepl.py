@@ -1,4 +1,5 @@
 import asyncio
+import html
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import random
@@ -62,47 +63,70 @@ class DeepLClient:
             )
             return _translation_texts(response, expected_count=len(texts))
 
-        return await self._translate_with_google(
-            texts, target_language=target_language,
+        return await self._translate_with_mymemory(
+            texts,
+            target_language=target_language,
         )
 
-    async def _translate_with_google(
+    async def _translate_with_mymemory(
         self,
         texts: list[str],
         *,
         target_language: str,
     ) -> list[str]:
-        from deep_translator import GoogleTranslator
         from langdetect import detect
 
         target = resolve_language(target_language).code
         results: list[str] = []
-
         for text in texts:
             try:
-                source = detect(text)
+                try:
+                    source = detect(text)
+                except Exception:
+                    source = ""
                 if source == target:
                     results.append(text)
                     continue
-                loop = asyncio.get_running_loop()
-                translated = await loop.run_in_executor(
-                    None,
-                    lambda s=source, t=target, txt=text: (
-                        GoogleTranslator(source=s, target=t).translate(txt)
-                    ),
-                )
-                if not translated or not str(translated).strip():
-                    raise TranslationError(
-                        "GoogleTranslator returned empty result"
+                try:
+                    if not source:
+                        raise TranslationError(
+                            "Could not detect source language for MyMemory"
+                        )
+                    response = await self.client.get(
+                        "https://api.mymemory.translated.net/get",
+                        params={
+                            "q": text[:5_000],
+                            "langpair": f"{source}|{target}",
+                        },
+                        timeout=stg.DEEPL_REQUEST_TIMEOUT,
                     )
-                results.append(str(translated).strip())
+                    response.raise_for_status()
+                    data = response.json()
+                    translated = data.get("responseData", {}).get(
+                        "translatedText", ""
+                    )
+                    if (
+                        data.get("responseStatus") != 200
+                        or not isinstance(translated, str)
+                        or not translated.strip()
+                    ):
+                        raise TranslationError(
+                            "MyMemory returned no translation"
+                        )
+                    results.append(html.unescape(translated).strip())
+                    continue
+                except TranslationError:
+                    raise
+                except Exception as error:
+                    raise TranslationError(
+                        f"MyMemory translation failed: {error}"
+                    ) from error
             except TranslationError:
                 raise
             except Exception as error:
                 raise TranslationError(
-                    f"GoogleTranslator failed: {error}"
+                    f"Free translation failed: {error}"
                 ) from error
-
         return results
 
     async def _post_with_retries(

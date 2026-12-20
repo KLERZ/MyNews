@@ -49,7 +49,7 @@ async def start_scheduler() -> None:
             raise
 
         scheduler.resume()
-        if stg.PARSER_AUTOSTART:
+        if stg.PARSER_AUTOSTART and stg.RUN_MODE != "web":
             from aiogram.exceptions import TelegramAPIError
 
             from bot.services.parser_runner import (

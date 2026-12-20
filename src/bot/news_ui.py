@@ -93,6 +93,7 @@ def format_news_card(
     title = _limit_text(news.title, 500)
     source = _limit_text(normalize_source_label(news.source), 200)
     body_display = body if show_summary and news.summary else escape(body)
+    interest_score = score_interest(f"{news.title} {news.content}")
 
     return (
         f"<b>{escape(title)}</b>\n\n"
@@ -100,8 +101,29 @@ def format_news_card(
         f"<b>{label}:</b>\n{body_display}\n\n"
         f"{SEPARATOR}\n\n"
         f"<b>Источник:</b> {escape(source)}\n"
+        f"<b>Интересность:</b> {interest_score}/100\n"
         f'<tg-emoji emoji-id="5271604874419647061">🔗</tg-emoji> <a href="{escape(news.url, quote=True)}">Читать оригинал</a>'
     )
+
+
+def score_interest(text: str) -> int:
+    """Fast deterministic 0–100 relevance score for the target IT audience."""
+    value = text.casefold()
+    groups = {
+        12: ("ai", "искусственный интеллект", "нейросет", "llm", "machine learning", "робот"),
+        10: ("linux", "open source", "opensource", "docker", "kubernetes", "devops"),
+        10: ("python", "javascript", "typescript", "rust", "golang", "fullstack", "backend", "frontend", "postgres"),
+        8: ("bitcoin", "ethereum", "crypto", "криптовалют", "блокчейн"),
+        8: ("security", "vulnerability", "уязвим", "cve", "hacking"),
+        8: ("free", "giveaway", "бесплатно", "халява", "free tier"),
+        6: ("automation", "автоматизац", "script", "скрипт", "parser", "парсер"),
+        5: ("meme", "юмор", "прикол", "programmer humor", "xkcd"),
+        5: ("google", "apple", "microsoft", "nvidia", "openai", "anthropic"),
+    }
+    score = sum(weight for weight, words in groups.items() if any(word in value for word in words))
+    if any(char.isdigit() for char in text):
+        score += 3
+    return min(score, 100)
 
 
 def normalize_source_label(source: str) -> str:

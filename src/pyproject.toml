@@ -11,7 +11,6 @@ dependencies = [
     "apscheduler>=3.11.3,<4",
     "asyncpg>=0.31.0",
     "beautifulsoup4>=4.14",
-    "deep-translator>=1.11.4",
     "fake-useragent>=2.2",
     "fastapi>=0.139.2",
     "fastapi-cli>=0.0.32",

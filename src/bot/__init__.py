@@ -8,7 +8,7 @@ from core.config import stg
 from core.db.db import async_session
 
 
-session = AiohttpSession(proxy=stg.PROXY_URL)
+session = AiohttpSession(proxy=stg.PROXY_URL) if stg.PROXY_URL else AiohttpSession()
 
 bot = Bot(
     token=stg.BOT_TOKEN,

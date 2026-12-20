@@ -3,12 +3,18 @@ from fastapi import FastAPI
 from api import main_router
 from bot import bot
 from core.config import stg, logger
-from core.scheduler import start_scheduler, stop_scheduler
 from bot.services import close_services
 
 
 async def lifespan(app: FastAPI):
     try:
+        if stg.RUN_MIGRATIONS:
+            import asyncio
+            process = await asyncio.create_subprocess_exec(
+                "alembic", "upgrade", "head"
+            )
+            if await process.wait() != 0:
+                raise RuntimeError("Database migrations failed")
         try:
             await bot.delete_webhook(drop_pending_updates=True)
         except Exception:
@@ -18,10 +24,8 @@ async def lifespan(app: FastAPI):
             secret_token=stg.XTGTOK,
             drop_pending_updates=True
         )
-        await start_scheduler()
         yield
     finally:
-        await stop_scheduler()
         await close_services()
         logger.info("Clearing temporary data!")
         try:

@@ -57,14 +57,15 @@ class SummaryService:
                 text,
                 context=context,
             )
-        except SummaryError:
+        except SummaryError as error:
             if (
                 isinstance(provider, ExtractiveSummarizer)
                 or not stg.AI_EXTRACTIVE_FALLBACK_ENABLED
             ):
                 raise
-            logger.exception(
-                "AI summary failed; using the extractive fallback"
+            logger.warning(
+                "AI summary failed; using the extractive fallback: %s",
+                error,
             )
             summary = await ExtractiveSummarizer().summarize(
                 text,

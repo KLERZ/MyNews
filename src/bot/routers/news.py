@@ -8,6 +8,8 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai.errors import SummaryError
+from ai.base import SummaryContext
+from ai.providers import ExtractiveSummarizer
 from ai.service import summary_service
 from bot.news_ui import (
     NewsCallback,
@@ -204,11 +206,7 @@ async def more_callback(
             summary = await _get_cached_summary(news.id)
             cached_summary = summary is not None
             if summary is None:
-                summary = await summary_service.summarize_url(
-                    news.url,
-                    title=news.title,
-                    source=news.source,
-                )
+                summary = await _generate_news_summary(news)
             normalized = await translate_text(
                 summary,
                 target_language=stg.AI_LANGUAGE,
@@ -243,8 +241,12 @@ async def more_callback(
                     show_summary=True,
                 ),
             )
-    except SummaryError:
-        logger.exception("Failed to summarize news %s", news.id)
+    except SummaryError as error:
+        logger.warning(
+            "Summary generation failed for news %s: %s; showing local fallback",
+            news.id,
+            error,
+        )
         await _fallback_and_show(callback, news)
     except Exception:
         logger.exception("Unexpected details error for news %s", news.id)
@@ -310,19 +312,7 @@ async def _fallback_and_show(
     callback: CallbackQuery,
     news: NewsRaw,
 ) -> None:
-    try:
-        from ai.article import extract_article_text
-        from ai.service import summary_service
-
-        article_text = await extract_article_text(
-            news.url, summary_service._article_client,
-        )
-        fallback = _limit_text(article_text, 2_500)
-    except Exception:
-        logger.debug("Trafilatura fallback failed for news %s", news.id)
-        fallback = _limit_text(news.content, 2_500)
-
-    news.summary = fallback
+    news.summary = await _generate_news_summary(news, force_local=True)
     await _safe_edit_or_send(
         callback,
         format_news_card(news, show_summary=True),
@@ -332,6 +322,52 @@ async def _fallback_and_show(
             news.dislikes,
             show_summary=True,
         ),
+    )
+
+
+async def _generate_news_summary(
+    news: NewsRaw,
+    *,
+    force_local: bool = False,
+) -> str:
+    context = SummaryContext(
+        url=news.url,
+        title=news.title,
+        source=news.source,
+    )
+    article_text = ""
+    try:
+        from ai.article import extract_article_text
+
+        article_text = await extract_article_text(
+            news.url,
+            summary_service._article_client,
+        )
+    except Exception:
+        logger.warning(
+            "Could not extract article %s; summarizing saved feed content",
+            news.url,
+        )
+    article_text = (article_text or news.content or news.title).strip()
+    if not article_text:
+        return "Краткое содержание недоступно: у новости нет текста."
+
+    if not force_local:
+        try:
+            return await summary_service.summarize_text(
+                article_text,
+                context=context,
+            )
+        except SummaryError as error:
+            logger.warning(
+                "AI summary failed for news %s; using local summary: %s",
+                news.id,
+                error,
+            )
+
+    return await ExtractiveSummarizer().summarize(
+        article_text,
+        context=context,
     )
 
 

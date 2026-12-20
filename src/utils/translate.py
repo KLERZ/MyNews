@@ -269,32 +269,39 @@ async def _translate_fields(
 
         client = summary_service.deepl_client
 
-    field_names = list(fields)
-    try:
-        translated_values = await client.translate(
-            [fields[field] for field in field_names],
-            target_language=resolve_deepl_target_language(
-                target_language
-            ),
-        )
-        if len(translated_values) != len(field_names):
-            raise TranslationError(
-                "DeepL returned an unexpected number of translations"
+    translated_fields: dict[str, str] = {}
+    # Translate fields independently. Free APIs often fail on their daily
+    # quota after a title succeeds; that must not discard the title result.
+    for field_name, source_text in fields.items():
+        try:
+            values = await client.translate(
+                [source_text],
+                target_language=resolve_deepl_target_language(
+                    target_language
+                ),
             )
-        return _validated_translations(
-            dict(zip(field_names, translated_values, strict=True)),
-            fields,
-            target_code=target_code,
-        )
-    except TranslationError as error:
-        if stg.PARSER_TRANSLATION_REQUIRED:
-            raise TranslationError(
-                f"{target_name} translation is required but failed"
-            ) from error
-        logger.warning(
-            "Translation failed; publishing original text: %s", error,
-        )
-        return {}
+            if len(values) != 1:
+                raise TranslationError(
+                    "Translation provider returned an unexpected result count"
+                )
+            translated_fields.update(
+                _validated_translations(
+                    {field_name: values[0]},
+                    {field_name: source_text},
+                    target_code=target_code,
+                )
+            )
+        except TranslationError as error:
+            if stg.PARSER_TRANSLATION_REQUIRED:
+                raise TranslationError(
+                    f"{target_name} translation for {field_name} failed"
+                ) from error
+            logger.warning(
+                "Translation failed for %s; retaining original text: %s",
+                field_name,
+                error,
+            )
+    return translated_fields
 
 
 def _validated_translations(

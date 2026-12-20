@@ -4,13 +4,13 @@ from logging.config import fileConfig
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
-from core.config import stg 
 from core.db.models import Base
 from alembic import context
+from core.config import stg
 
 
 config = context.config
-config.set_main_option("sqlalchemy.url", stg.DB_URL)
+config.set_main_option("sqlalchemy.url", stg.ALEMBIC_URL.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -56,9 +56,10 @@ async def run_async_migrations() -> None:
     """
 
     connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
+        {"url": stg.ALEMBIC_URL},
+        prefix="",
         poolclass=pool.NullPool,
+        connect_args=stg.DB_CONNECT_ARGS,
     )
 
     async with connectable.connect() as connection:
